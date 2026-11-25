@@ -5,13 +5,12 @@
 #
 #   Scripts/release-dmg.sh               the real release
 #   Scripts/release-dmg.sh --dry-run     ad-hoc signed, no notarization (to try the layout)
-#   Scripts/release-dmg.sh --skip-layout plain window, no Finder scripting
+#   Scripts/release-dmg.sh --skip-layout plain window
 #
 # Needs, once, on this Mac (the same ones AnyAction's scripts/release.sh uses):
 #   - the "Developer ID Application" certificate of team 3KK6H4J24W in the keychain
 #   - a notarytool keychain profile, by default "MainLabNotary":
 #       xcrun notarytool store-credentials MainLabNotary --apple-id … --team-id 3KK6H4J24W
-# The first run with the layout asks once to let Terminal control Finder: allow it.
 set -euo pipefail
 
 team="3KK6H4J24W"
@@ -74,43 +73,41 @@ app="$export_dir/Cafe.app"
 [[ -d "$app" ]] || fail "the build produced no Cafe.app"
 say "Checking the signature"
 codesign --verify --deep --strict "$app"
-$dry_run || codesign -dvv "$app" 2>&1 | grep -q "flags=.*runtime" || $dry_run || fail "hardened runtime is off"
+if ! $dry_run; then
+  # Read whole first: grep -q stopping early would break codesign's pipe under pipefail.
+  details=$(codesign -dvv "$app" 2>&1)
+  [[ $details == *"flags="*"(runtime)"* ]] || fail "hardened runtime is off"
+fi
 
 say "Laying out the disk image"
-mkdir -p "$staging/.background"
+# Laid out without the Finder, by AnyAction's DiskImage.swift (MainLab's shared DMG layout):
+# nothing opens on screen, the image is filled while mounted hidden in a private folder.
+disk_image_tool="${MAINLAB_DISKIMAGE:-$root/../xcode/AnyAction/scripts/release/DiskImage.swift}"
+mkdir -p "$staging"
 cp -R "$app" "$staging/"
 ln -s /Applications "$staging/Applications"
-[[ -f "$background" ]] && cp "$background" "$staging/.background/background.tiff"
-hdiutil create -quiet -volname "Cafe" -srcfolder "$staging" -fs HFS+ -format UDRW -ov "$rw_dmg"
+hdiutil create -quiet -volname "Cafe" -srcfolder "$staging" -fs HFS+ -format UDRW -size 60m -ov "$rw_dmg"
 
-if $layout && [[ -f "$background" ]]; then
-  # The window matches the background's 1x size.
-  w=$(sips -g pixelWidth "$root/Scripts/dmg_bg_1x.png" | awk '/pixelWidth/{print $2}')
-  h=$(sips -g pixelHeight "$root/Scripts/dmg_bg_1x.png" | awk '/pixelHeight/{print $2}')
-  mount_point=$(hdiutil attach -readwrite -noverify -noautoopen "$rw_dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')
-  osascript <<APPLESCRIPT
-tell application "Finder"
-  tell disk "Cafe"
-    open
-    set current view of container window to icon view
-    set toolbar visible of container window to false
-    set statusbar visible of container window to false
-    set the bounds of container window to {200, 120, 200 + $w, 120 + $h}
-    set opts to the icon view options of container window
-    set arrangement of opts to not arranged
-    set icon size of opts to 128
-    set text size of opts to 13
-    set background picture of opts to file ".background:background.tiff"
-    set position of item "Cafe.app" of container window to {round($w * 0.28), round($h * 0.5)}
-    set position of item "Applications" of container window to {round($w * 0.72), round($h * 0.5)}
-    update without registering applications
-    delay 1
-    close
-  end tell
-end tell
-APPLESCRIPT
+if $layout && [[ -f "$background" && -f "$disk_image_tool" ]]; then
+  xcrun swiftc -O -o "$build/DiskImage" "$disk_image_tool"
+  mount_point="$build/volume"
+  mkdir -p "$mount_point"
+  hdiutil attach -quiet -nobrowse -noautoopen -noverify -readwrite -mountpoint "$mount_point" "$rw_dmg"
+  cp "$background" "$mount_point/.background.tiff"
+  if [[ -f "$app/Contents/Resources/AppIcon.icns" ]]; then
+    cp "$app/Contents/Resources/AppIcon.icns" "$mount_point/.VolumeIcon.icns"
+    # The flag that says the volume has an icon of its own.
+    xattr -wx com.apple.FinderInfo "0000000000000000040000000000000000000000000000000000000000000000" "$mount_point"
+  fi
+  # The background is 720x480; its two cards hold the icons at these centers.
+  DMG_VOLUME=Cafe DMG_APP=Cafe.app DMG_WIDTH=720 DMG_HEIGHT=480 \
+    DMG_APP_X=190 DMG_APPLICATIONS_X=530 DMG_ICONS_Y=222 \
+    "$build/DiskImage" layout "$mount_point"
+  rm -rf "$mount_point/.fseventsd" "$mount_point/.Trashes" "$mount_point/.Spotlight-V100"
   sync
-  hdiutil detach -quiet "$mount_point"
+  for try in 1 2 3 4 5; do hdiutil detach -quiet "$mount_point" && break; sleep $try; done
+elif $layout; then
+  print -P "%F{yellow}! no background or no DiskImage.swift ($disk_image_tool): plain window%f"
 fi
 
 say "Compressing"
