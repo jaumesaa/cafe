@@ -308,6 +308,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.delegate = self
         let remaining = NSMenuItem(title: remainingTitle, action: nil, keyEquivalent: "")
         remaining.isEnabled = false
+        remaining.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
         remainingItem = remaining
         menu.addItem(remaining)
         menu.addItem(.separator())
@@ -315,6 +316,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // Spotlight is the reopen path — menu is for remaining time + Stop only.
         let stop = NSMenuItem(title: "Stop", action: #selector(stopAction), keyEquivalent: ".")
         stop.target = self
+        stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)
         menu.addItem(stop)
 
         self.menu = menu

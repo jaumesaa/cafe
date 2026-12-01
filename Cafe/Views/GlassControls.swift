@@ -1,172 +1,337 @@
 import SwiftUI
 
+// MARK: - Readouts
+
+/// The chosen duration, big: “1h 30m”, or ∞ when nothing is set.
 struct DurationReadout: View {
-    let text: String
-    let isActive: Bool
+    let hours: Int
+    let minutes: Int
 
     var body: some View {
-        Text(text)
-            .font(.system(size: isActive ? 52 : 44, weight: .light, design: .rounded))
-            .monospacedDigit()
-            .tracking(isActive ? 1.4 : 1)
-            .foregroundStyle(CafeTheme.ink)
-            .contentTransition(.numericText())
-            .animation(.snappy(duration: 0.25), value: text)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, isActive ? 2 : 6)
-            .accessibilityLabel(isActive ? "Remaining \(text)" : "Duration \(text)")
-    }
-}
-
-struct GlassDurationControls: View {
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        GlassEffectContainer(spacing: 16) {
-            VStack(spacing: 16) {
-                GlassTimeSlider(
-                    title: "Hours",
-                    value: Binding(
-                        get: { Double(appState.hours) },
-                        set: { appState.hours = Int($0.rounded()) }
-                    ),
-                    range: 0...12,
-                    step: 1
-                )
-
-                GlassTimeSlider(
-                    title: "Minutes",
-                    value: Binding(
-                        get: { Double(appState.minutes) },
-                        set: { appState.minutes = Int($0.rounded()) }
-                    ),
-                    range: 0...59,
-                    step: 1
-                )
-
-                HStack {
-                    Text(appState.isInfiniteSelection ? "Unlimited keep-awake" : "Timed session")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Clear") {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                            appState.hours = 0
-                            appState.minutes = 0
-                        }
-                    }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .opacity(appState.isInfiniteSelection ? 0.4 : 1)
-                    .disabled(appState.isInfiniteSelection)
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            if hours == 0 && minutes == 0 {
+                Image(systemName: "infinity")
+                    .font(.system(size: 46, weight: .light, design: .rounded))
+                    .foregroundStyle(CafeTheme.ink)
+                    .transition(.blurReplace)
+            } else {
+                if hours > 0 {
+                    number(hours)
+                    unit("h")
+                        .padding(.trailing, minutes > 0 ? 9 : 0)
+                }
+                if minutes > 0 {
+                    number(minutes)
+                    unit("m")
                 }
             }
-            .padding(16)
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 58)
+        .animation(.snappy(duration: 0.28), value: hours)
+        .animation(.snappy(duration: 0.28), value: minutes)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private func number(_ value: Int) -> some View {
+        Text("\(value)")
+            .font(.system(size: 50, weight: .light, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(CafeTheme.ink)
+            .contentTransition(.numericText(value: Double(value)))
+            .transition(.blurReplace)
+    }
+
+    private func unit(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 24, weight: .regular, design: .rounded))
+            .foregroundStyle(CafeTheme.inkMuted)
+            .transition(.blurReplace)
+    }
+
+    private var accessibilityText: String {
+        if hours == 0 && minutes == 0 { return "Duration: unlimited" }
+        return "Duration: \(hours) hours \(minutes) minutes"
     }
 }
 
-/// Custom glass slider with a fluid physical thumb — not a plain system slider.
-struct GlassTimeSlider: View {
-    let title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-
-    @State private var isDragging = false
+/// The running countdown.
+struct CountdownReadout: View {
+    let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.1)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(displayValue)
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
+        Group {
+            if text == "∞" {
+                Image(systemName: "infinity")
+                    .font(.system(size: 50, weight: .light, design: .rounded))
+            } else {
+                Text(text)
+                    .font(.system(size: 54, weight: .light, design: .rounded))
                     .monospacedDigit()
-                    .contentTransition(.numericText())
+                    .tracking(1.2)
+                    .contentTransition(.numericText(countsDown: true))
             }
+        }
+        .foregroundStyle(CafeTheme.ink)
+        .frame(maxWidth: .infinity)
+        .frame(height: 60)
+        .animation(.snappy(duration: 0.25), value: text)
+        .accessibilityLabel("Remaining \(text)")
+    }
+}
 
-            GeometryReader { geo in
-                let width = geo.size.width
-                let progress = range.upperBound > range.lowerBound
-                    ? (value - range.lowerBound) / (range.upperBound - range.lowerBound)
-                    : 0
-                let x = CGFloat(progress) * width
+// MARK: - Presets
 
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(.white.opacity(0.08))
-                        .frame(height: 7)
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
-                        )
+/// One-tap durations, as a glass segmented control whose selection slides between them.
+struct PresetBar: View {
+    @EnvironmentObject private var appState: AppState
+    @Namespace private var selection
 
+    private struct Preset: Identifiable {
+        let minutes: Int
+        var id: Int { minutes }
+        var title: String {
+            minutes >= 60 ? "\(minutes / 60)h" : "\(minutes)m"
+        }
+    }
+
+    private let presets = [15, 30, 60, 120, 240, 0].map(Preset.init)
+
+    private var selectedMinutes: Int {
+        appState.hours * 60 + appState.minutes
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(presets) { preset in
+                PresetChip(
+                    title: preset.minutes == 0 ? nil : preset.title,
+                    isSelected: preset.minutes == selectedMinutes,
+                    namespace: selection
+                ) {
+                    guard preset.minutes != selectedMinutes else { return }
+                    Haptics.choice()
+                    withAnimation(CafeMotion.morph) {
+                        appState.hours = preset.minutes / 60
+                        appState.minutes = preset.minutes % 60
+                    }
+                }
+                .accessibilityLabel(preset.minutes == 0 ? "Unlimited" : preset.title)
+            }
+        }
+        .padding(4)
+        .glassEffect(.regular, in: Capsule())
+        .animation(CafeMotion.morph, value: selectedMinutes)
+    }
+}
+
+private struct PresetChip: View {
+    /// nil is the ∞ chip.
+    let title: String?
+    let isSelected: Bool
+    let namespace: Namespace.ID
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if let title {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                } else {
+                    Image(systemName: "infinity")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                }
+            }
+            .foregroundStyle(isSelected ? CafeTheme.espresso : (hovering ? CafeTheme.ink : CafeTheme.ink.opacity(0.66)))
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .background {
+                if isSelected {
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [
-                                    Color.accentColor.opacity(0.95),
-                                    Color(red: 0.85, green: 0.55, blue: 0.28)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                                colors: [CafeTheme.foam, CafeTheme.crema],
+                                startPoint: .top,
+                                endPoint: .bottom
                             )
                         )
-                        .frame(width: max(7, x), height: 7)
-                        .shadow(color: Color.accentColor.opacity(0.35), radius: isDragging ? 8 : 4, y: 0)
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 0.7))
+                        .shadow(color: CafeTheme.amber.opacity(0.35), radius: 7, y: 1)
+                        .matchedGeometryEffect(id: "selection", in: namespace)
+                } else if hovering {
+                    Capsule()
+                        .fill(.white.opacity(0.10))
+                        .transition(.opacity)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle(pressedScale: 0.90))
+        .animation(CafeMotion.hover, value: hovering)
+        .onHover { hovering = $0 }
+    }
+}
 
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                        .frame(width: isDragging ? 22 : 18, height: isDragging ? 22 : 18)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(.white.opacity(0.35), lineWidth: 0.8)
-                        )
-                        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-                        .glassEffect(.clear.interactive(), in: Circle())
-                        .offset(x: max(0, min(width - (isDragging ? 22 : 18), x - (isDragging ? 11 : 9))))
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { drag in
-                                    isDragging = true
-                                    let p = min(max(0, drag.location.x / width), 1)
-                                    let raw = range.lowerBound + Double(p) * (range.upperBound - range.lowerBound)
-                                    let stepped = (raw / step).rounded() * step
-                                    value = min(max(range.lowerBound, stepped), range.upperBound)
-                                }
-                                .onEnded { _ in
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                                        isDragging = false
-                                    }
-                                }
-                        )
+// MARK: - Sliders
+
+/// Hours and minutes, on one pane of glass.
+struct DurationPanel: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        VStack(spacing: 12) {
+            GlassTimeSlider(title: "Hours", value: $appState.hours, range: 0...12, tickEvery: 1)
+            GlassTimeSlider(title: "Minutes", value: $appState.minutes, range: 0...59, tickEvery: 15)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+}
+
+/// A slider in the manner of the system's glass ones: a white thumb that turns into a
+/// larger drop of clear glass while it is held. Click anywhere on the track to jump;
+/// the trackpad ticks on every step; − and + step precisely.
+struct GlassTimeSlider: View {
+    let title: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    /// A dot under the track every this many steps.
+    let tickEvery: Int
+
+    @State private var isDragging = false
+    @State private var hovering = false
+
+    private let restWidth: CGFloat = 26
+    private let trackHeight: CGFloat = 6
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 7) {
+                Text(title.uppercased())
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .tracking(1.3)
+                    .foregroundStyle(CafeTheme.inkMuted)
+                Spacer()
+                StepButton(symbol: "minus", label: "Fewer \(title.lowercased())", enabled: value > range.lowerBound) {
+                    step(-1)
                 }
-                .frame(maxHeight: .infinity)
-                .animation(.interactiveSpring(response: 0.22, dampingFraction: 0.82), value: value)
-            }
-            .frame(height: 28)
-            .accessibilityElement()
-            .accessibilityLabel(title)
-            .accessibilityValue(displayValue)
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment:
-                    value = min(range.upperBound, value + step)
-                case .decrement:
-                    value = max(range.lowerBound, value - step)
-                @unknown default:
-                    break
+                Text("\(value)")
+                    .font(.system(size: 19, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(CafeTheme.ink)
+                    .contentTransition(.numericText(value: Double(value)))
+                    .frame(minWidth: 28)
+                    .animation(.snappy(duration: 0.22), value: value)
+                StepButton(symbol: "plus", label: "More \(title.lowercased())", enabled: value < range.upperBound) {
+                    step(1)
                 }
             }
+            track
         }
     }
 
-    private var displayValue: String {
-        String(Int(value.rounded()))
+    private func step(_ delta: Int) {
+        let next = min(max(range.lowerBound, value + delta), range.upperBound)
+        guard next != value else { return }
+        value = next
+        Haptics.tick()
+    }
+
+    private var thumbSize: CGSize {
+        if isDragging { return CGSize(width: 38, height: 24) }
+        if hovering { return CGSize(width: 29, height: 19) }
+        return CGSize(width: restWidth, height: 17)
+    }
+
+    private var span: Int {
+        max(1, range.upperBound - range.lowerBound)
+    }
+
+    private var track: some View {
+        GeometryReader { geo in
+            let usable = max(1, geo.size.width - restWidth)
+            let progress = CGFloat(value - range.lowerBound) / CGFloat(span)
+            let centerX = restWidth / 2 + progress * usable
+            let thumb = thumbSize
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.white.opacity(hovering || isDragging ? 0.16 : 0.11))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [CafeTheme.coffeeHighlight, CafeTheme.amber],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: max(trackHeight, centerX), height: trackHeight)
+                    .shadow(color: CafeTheme.amber.opacity(isDragging ? 0.60 : 0.28), radius: isDragging ? 9 : 4)
+
+                ForEach(Array(stride(from: range.lowerBound, through: range.upperBound, by: tickEvery)), id: \.self) { tick in
+                    let x = restWidth / 2 + CGFloat(tick - range.lowerBound) / CGFloat(span) * usable
+                    Circle()
+                        .fill(tick <= value ? CafeTheme.amber.opacity(0.55) : .white.opacity(0.16))
+                        .frame(width: 2.5, height: 2.5)
+                        .offset(x: x - 1.25, y: 9.5)
+                }
+
+                Capsule()
+                    .fill(.white.opacity(isDragging ? 0.16 : 0.97))
+                    .overlay(Capsule().strokeBorder(.white.opacity(isDragging ? 0.55 : 0), lineWidth: 0.8))
+                    .glassEffect(isDragging ? .clear.interactive() : .identity, in: Capsule())
+                    .shadow(color: .black.opacity(isDragging ? 0.30 : 0.38), radius: isDragging ? 9 : 3.5, y: isDragging ? 3 : 1.5)
+                    .frame(width: thumb.width, height: thumb.height)
+                    .offset(x: centerX - thumb.width / 2)
+            }
+            .frame(height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        if !isDragging { isDragging = true }
+                        let p = min(max(0, (drag.location.x - restWidth / 2) / usable), 1)
+                        let stepped = range.lowerBound + Int((Double(p) * Double(span)).rounded())
+                        if stepped != value {
+                            value = stepped
+                            Haptics.tick()
+                        }
+                    }
+                    .onEnded { _ in
+                        isDragging = false
+                    }
+            )
+            .animation(.interactiveSpring(response: 0.24, dampingFraction: 0.80), value: value)
+            .animation(CafeMotion.morph, value: isDragging)
+            .animation(CafeMotion.hover, value: hovering)
+        }
+        .frame(height: 26)
+        .onHover { hovering = $0 }
+        .accessibilityElement()
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: step(1)
+            case .decrement: step(-1)
+            @unknown default: break
+            }
+        }
+        #if DEBUG || CAFE_TESTHOOKS
+        .onAppear {
+            // Lets a snapshot show the held state of one slider.
+            if ProcessInfo.processInfo.environment["CAFE_HOLD_SLIDER"] == title {
+                isDragging = true
+            }
+        }
+        #endif
     }
 }

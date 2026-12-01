@@ -15,24 +15,18 @@ struct CafeApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
-        .defaultSize(width: 380, height: 640)
+        .defaultSize(CafeMetrics.windowSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appInfo) {
                 Button("About Cafe") {
-                    NSApp.orderFrontStandardAboutPanel(
-                        options: [
-                            .credits: NSAttributedString(
-                                string: "Keep your Mac awake with elegance.\n\nCrafted by mainlab.es\nhttps://mainlab.es",
-                                attributes: [
-                                    .font: NSFont.systemFont(ofSize: 11),
-                                    .foregroundColor: NSColor.secondaryLabelColor
-                                ]
-                            ),
-                            .applicationVersion: "1.0",
-                            .version: "1.0.0"
-                        ]
-                    )
+                    // The app's own About sheet when its window is there to carry it.
+                    let hasWindow = NSApp.windows.contains { $0.identifier?.rawValue == "main" && $0.isVisible && !$0.isMiniaturized }
+                    if hasWindow {
+                        NotificationCenter.default.post(name: .cafeShowAbout, object: nil)
+                    } else {
+                        NSApp.orderFrontStandardAboutPanel(nil)
+                    }
                 }
             }
         }
@@ -44,6 +38,9 @@ final class CafeAppDelegate: NSObject, NSApplicationDelegate {
         // Spotlight-launchable: never LSUIElement. Start as a normal app;
         // switch to `.accessory` at runtime after Keep Awake dismisses the window.
         NSApp.setActivationPolicy(.regular)
+        #if DEBUG || CAFE_TESTHOOKS
+        DebugHooks.run()
+        #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -13,10 +13,12 @@ Requires macOS 26 or later.
 
 ## 🚀 Features
 
-- **Liquid Glass Interface:** Designed natively with modern macOS design principles.
+- **Liquid Glass Interface:** A double-walled glass of coffee on a dark roast backdrop, with glass controls that follow the pointer: every button lifts on hover, gives when pressed and springs back.
+- **One-tap Presets:** 15m, 30m, 1h, 2h, 4h or ∞, in a glass segmented control whose selection slides between them.
+- **Precise Sliders:** Click anywhere on a track to jump, drag the thumb (it turns into a drop of clear glass, with a trackpad tick on every step), or step with − and +.
 - **Dynamic Menu Bar Visualizer:** A detailed coffee cup appears in your menu bar while active and gradually empties as time elapses.
 - **Fluid Steam Effect:** Subtle rising steam while the coffee is fresh (>75% remaining or infinite session).
-- **Flexible Timer:** Dial in hours and minutes, or leave at 0:00 for an unlimited keep-awake session.
+- **Flexible Timer:** Dial in hours and minutes, or leave at 0:00 for an unlimited keep-awake session. A running session shows the time left and when it ends.
 - **Zero Background Overhead:** Leaves no permanent background daemons or login items; cleanly dismisses when idle or finished.
 - **Universal Binary:** Optimized for both Apple Silicon (M1/M2/M3/M4) and Intel MacBooks.
 - **Light on the battery:** the menu-bar cup only redraws when it changes, and the steam pauses while the display sleeps.
@@ -51,9 +53,9 @@ chmod +x Scripts/install.sh
 ## 💡 How to Use
 
 1. Launch **cafe** via Spotlight or from Applications.
-2. Adjust **Hours** and **Minutes** using the custom glass sliders (or leave at 0 for unlimited).
-3. Click **Keep Awake**.
-4. The window will gracefully minimize to the menu bar with a warm ambient bloom.
+2. Pick a preset, or adjust **Hours** and **Minutes** with the glass sliders (leave both at 0 for unlimited).
+3. Click **Keep Awake** (or press Return).
+4. The window flies up into the menu bar.
 5. Click the cup icon in your menu bar at any time to check remaining time or press **Stop**.
 
 ---

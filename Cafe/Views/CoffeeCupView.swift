@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// The hero: a double-walled glass of coffee. The coffee is the session — it drains as
+/// the time runs out and steams while it is fresh.
 struct CoffeeCupView: View {
     var fill: CGFloat
     var smoke: Bool
@@ -9,16 +11,30 @@ struct CoffeeCupView: View {
     /// having to publish a new value for each frame.
     var sessionEnd: Date? = nil
     var sessionLength: TimeInterval = 0
+    /// Last time the coffee was stirred (a tap, a new duration): it sloshes for a moment.
+    var stirredAt: Date? = nil
     /// Stops the per-frame redraw entirely (window hidden or covered).
     var paused: Bool = false
 
+    /// When `smoke` last changed, so the steam fades in and out instead of popping.
+    @State private var steamChangedAt = Date.distantPast
+
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            let level = liveFill(at: timeline.date)
+            let now = timeline.date
+            let frame = CupFrame(
+                time: now.timeIntervalSinceReferenceDate,
+                fill: liveFill(at: now),
+                steam: steamAmount(at: now),
+                slosh: slosh(at: now),
+                active: active
+            )
             Canvas { context, size in
-                draw(context: context, size: size, time: time, fill: level)
+                CupPainter(frame: frame, size: size).draw(in: context)
             }
+        }
+        .onChange(of: smoke) {
+            steamChangedAt = Date()
         }
         .accessibilityHidden(true)
     }
@@ -28,308 +44,344 @@ struct CoffeeCupView: View {
         return CGFloat(max(0, min(1, sessionEnd.timeIntervalSince(date) / sessionLength)))
     }
 
-    private func draw(context: GraphicsContext, size: CGSize, time: TimeInterval, fill: CGFloat) {
-        let cup = cupRect(in: size)
-        drawContactShadow(context: context, cup: cup)
-        if smoke || active {
-            drawGlow(context: context, cup: cup, time: time)
+    private func steamAmount(at date: Date) -> CGFloat {
+        let progress = max(0, min(1, date.timeIntervalSince(steamChangedAt) / 0.9))
+        let eased = progress * progress * (3 - 2 * progress)
+        return CGFloat(smoke ? eased : 1 - eased)
+    }
+
+    private func slosh(at date: Date) -> CGFloat {
+        guard let stirredAt else { return 0 }
+        let elapsed = date.timeIntervalSince(stirredAt)
+        guard elapsed >= 0, elapsed < 2.4 else { return 0 }
+        return CGFloat(exp(-elapsed * 2.4))
+    }
+}
+
+/// Everything one frame of the cup depends on.
+private struct CupFrame {
+    var time: TimeInterval
+    var fill: CGFloat
+    var steam: CGFloat
+    var slosh: CGFloat
+    var active: Bool
+}
+
+/// Draws the cup. Only the steam is blurred, as one layer; everything else is plain
+/// fills and gradients, so a frame stays cheap.
+private struct CupPainter {
+    let frame: CupFrame
+    let cup: CGRect
+
+    init(frame: CupFrame, size: CGSize) {
+        self.frame = frame
+        let height = size.height * 0.58
+        let width = height * 0.90
+        cup = CGRect(
+            x: (size.width - width) / 2,
+            y: size.height * 0.345,
+            width: width,
+            height: height
+        )
+    }
+
+    /// A point in the cup's own 0…1 space.
+    private func p(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
+        CGPoint(x: cup.minX + cup.width * u, y: cup.minY + cup.height * v)
+    }
+
+    func draw(in context: GraphicsContext) {
+        drawHalo(context)
+        drawTable(context)
+        drawGlass(context)
+        drawLiquid(context)
+        drawEdges(context)
+        drawReflections(context)
+        if frame.steam > 0.01 {
+            drawSteam(context)
         }
-        drawHandle(context: context, cup: cup)
-        drawBody(context: context, cup: cup)
-        drawLiquid(context: context, cup: cup, time: time, fill: fill)
-        drawRim(context: context, cup: cup)
-        drawSpecular(context: context, cup: cup)
-        drawSmoke(context: context, cup: cup, time: time)
     }
 
-    private func cupRect(in size: CGSize) -> CGRect {
-        // Active sessions get a slightly larger cup presence in the already-awake UI.
-        let heightFactor: CGFloat = active ? 0.68 : 0.62
-        let height = size.height * heightFactor
-        let width = height * 0.82
-        let x = (size.width - width) * 0.46
-        let y = size.height * (active ? 0.22 : 0.28)
-        return CGRect(x: x, y: y, width: width, height: height)
-    }
+    // MARK: Shape
 
-    private func innerRect(from cup: CGRect) -> CGRect {
-        cup.insetBy(dx: cup.width * 0.10, dy: cup.height * 0.08)
-    }
-
-    private func bodyPath(in cup: CGRect) -> Path {
-        let topL = CGPoint(x: cup.minX + cup.width * 0.08, y: cup.minY + cup.height * 0.08)
-        let topR = CGPoint(x: cup.maxX - cup.width * 0.08, y: cup.minY + cup.height * 0.08)
-        let botL = CGPoint(x: cup.minX + cup.width * 0.18, y: cup.maxY - cup.height * 0.06)
-        let botR = CGPoint(x: cup.maxX - cup.width * 0.18, y: cup.maxY - cup.height * 0.06)
+    /// The outside of the glass, open at the top.
+    private var outerEdge: Path {
         var path = Path()
-        path.move(to: topL)
-        path.addCurve(
-            to: botL,
-            control1: CGPoint(x: cup.minX + cup.width * 0.02, y: cup.minY + cup.height * 0.38),
-            control2: CGPoint(x: cup.minX + cup.width * 0.10, y: cup.minY + cup.height * 0.78)
-        )
-        path.addQuadCurve(to: botR, control: CGPoint(x: cup.midX, y: cup.maxY + cup.height * 0.02))
-        path.addCurve(
-            to: topR,
-            control1: CGPoint(x: cup.maxX - cup.width * 0.10, y: cup.minY + cup.height * 0.78),
-            control2: CGPoint(x: cup.maxX - cup.width * 0.02, y: cup.minY + cup.height * 0.38)
-        )
+        path.move(to: p(0.045, 0.04))
+        path.addCurve(to: p(0.5, 0.985), control1: p(-0.035, 0.44), control2: p(0.07, 0.985))
+        path.addCurve(to: p(0.955, 0.04), control1: p(0.93, 0.985), control2: p(1.035, 0.44))
+        return path
+    }
+
+    /// The inner wall: where the coffee is.
+    private var cavityEdge: Path {
+        var path = Path()
+        path.move(to: p(0.115, 0.05))
+        path.addCurve(to: p(0.5, 0.895), control1: p(0.045, 0.42), control2: p(0.14, 0.895))
+        path.addCurve(to: p(0.885, 0.05), control1: p(0.86, 0.895), control2: p(0.955, 0.42))
+        return path
+    }
+
+    private func closed(_ edge: Path) -> Path {
+        var path = edge
         path.closeSubpath()
         return path
     }
 
-    private func innerPath(in cup: CGRect) -> Path {
-        let inner = innerRect(from: cup)
-        let topL = CGPoint(x: inner.minX + inner.width * 0.04, y: cup.minY + cup.height * 0.13)
-        let topR = CGPoint(x: inner.maxX - inner.width * 0.04, y: cup.minY + cup.height * 0.13)
-        let botL = CGPoint(x: inner.minX + inner.width * 0.16, y: inner.maxY - inner.height * 0.08)
-        let botR = CGPoint(x: inner.maxX - inner.width * 0.16, y: inner.maxY - inner.height * 0.08)
-        var path = Path()
-        path.move(to: topL)
-        path.addCurve(
-            to: botL,
-            control1: CGPoint(x: inner.minX, y: inner.minY + inner.height * 0.36),
-            control2: CGPoint(x: inner.minX + inner.width * 0.08, y: inner.minY + inner.height * 0.78)
-        )
-        path.addQuadCurve(to: botR, control: CGPoint(x: inner.midX, y: inner.maxY + 2))
-        path.addCurve(
-            to: topR,
-            control1: CGPoint(x: inner.maxX - inner.width * 0.08, y: inner.minY + inner.height * 0.78),
-            control2: CGPoint(x: inner.maxX, y: inner.minY + inner.height * 0.36)
-        )
-        path.closeSubpath()
-        return path
-    }
-
-    private func drawContactShadow(context: GraphicsContext, cup: CGRect) {
-        let shadow = CGRect(
-            x: cup.minX + cup.width * 0.12,
-            y: cup.maxY - 8,
-            width: cup.width * 0.76,
-            height: 18
-        )
-        var ctx = context
-        ctx.addFilter(.blur(radius: 10))
-        ctx.fill(
-            Path(ellipseIn: shadow),
-            with: .color(.black.opacity(0.45))
+    private var rim: CGRect {
+        let height = cup.height * 0.05
+        return CGRect(
+            x: cup.minX + cup.width * 0.045,
+            y: cup.minY + cup.height * 0.04 - height / 2,
+            width: cup.width * 0.91,
+            height: height
         )
     }
 
-    private func drawGlow(context: GraphicsContext, cup: CGRect, time: TimeInterval) {
-        let pulse = 0.22 + 0.06 * sin(time * 1.4)
-        var ctx = context
-        ctx.addFilter(.blur(radius: 28))
-        ctx.fill(
-            Path(ellipseIn: CGRect(
-                x: cup.midX - cup.width * 0.55,
-                y: cup.minY - 10,
-                width: cup.width * 1.1,
-                height: cup.height * 0.7
-            )),
-            with: .color(CafeTheme.glow.opacity(pulse))
-        )
-    }
+    // MARK: Light around the cup
 
-    private func drawHandle(context: GraphicsContext, cup: CGRect) {
-        var path = Path()
-        let start = CGPoint(x: cup.maxX - cup.width * 0.10, y: cup.minY + cup.height * 0.28)
-        let end = CGPoint(x: cup.maxX - cup.width * 0.14, y: cup.minY + cup.height * 0.62)
-        path.move(to: start)
-        path.addCurve(
-            to: end,
-            control1: CGPoint(x: cup.maxX + cup.width * 0.28, y: cup.minY + cup.height * 0.22),
-            control2: CGPoint(x: cup.maxX + cup.width * 0.30, y: cup.minY + cup.height * 0.66)
-        )
-        context.stroke(
-            path,
-            with: .linearGradient(
-                Gradient(colors: [
-                    CafeTheme.ceramic,
-                    CafeTheme.ceramicShadow,
-                    CafeTheme.ceramic.opacity(0.85)
-                ]),
-                startPoint: CGPoint(x: cup.maxX, y: cup.minY),
-                endPoint: CGPoint(x: cup.maxX + cup.width * 0.32, y: cup.maxY)
-            ),
-            style: StrokeStyle(lineWidth: cup.width * 0.085, lineCap: .round)
-        )
-        context.stroke(
-            path,
-            with: .color(.white.opacity(0.28)),
-            style: StrokeStyle(lineWidth: cup.width * 0.025, lineCap: .round)
-        )
-    }
-
-    private func drawBody(context: GraphicsContext, cup: CGRect) {
-        let path = bodyPath(in: cup)
+    private func drawHalo(_ context: GraphicsContext) {
+        let breath = 0.5 + 0.5 * sin(frame.time * 1.1)
+        let strength = (frame.active ? 0.34 : 0.22) + 0.05 * breath * Double(frame.steam)
+        let center = p(0.5, 0.38)
+        // Kept inside the canvas, so it fades out instead of being cut at an edge.
+        let radius = cup.width * 0.80
         context.fill(
+            Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+            with: .radialGradient(
+                Gradient(stops: [
+                    .init(color: CafeTheme.glow.opacity(strength), location: 0),
+                    .init(color: CafeTheme.glow.opacity(strength * 0.45), location: 0.45),
+                    .init(color: .clear, location: 1)
+                ]),
+                center: center,
+                startRadius: 0,
+                endRadius: radius
+            )
+        )
+    }
+
+    /// The shadow under the glass and the warm light the coffee throws on the table.
+    private func drawTable(_ context: GraphicsContext) {
+        softEllipse(context, center: p(0.5, 1.0), radiusX: cup.width * 0.56, radiusY: cup.height * 0.075,
+                    color: .black.opacity(0.62))
+        softEllipse(context, center: p(0.5, 1.015), radiusX: cup.width * 0.40, radiusY: cup.height * 0.045,
+                    color: CafeTheme.amber.opacity(0.10 + 0.20 * Double(frame.fill)))
+    }
+
+    /// An ellipse that fades out to nothing — a blur without the blur filter.
+    private func softEllipse(_ context: GraphicsContext, center: CGPoint, radiusX: CGFloat, radiusY: CGFloat, color: Color) {
+        var ctx = context
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: 1, y: radiusY / radiusX)
+        ctx.fill(
+            Path(ellipseIn: CGRect(x: -radiusX, y: -radiusX, width: radiusX * 2, height: radiusX * 2)),
+            with: .radialGradient(
+                Gradient(stops: [
+                    .init(color: color, location: 0),
+                    .init(color: color.opacity(0.5), location: 0.45),
+                    .init(color: .clear, location: 1)
+                ]),
+                center: .zero,
+                startRadius: 0,
+                endRadius: radiusX
+            )
+        )
+    }
+
+    // MARK: Glass
+
+    private func drawGlass(_ context: GraphicsContext) {
+        // The outer wall: brighter where it turns away from us.
+        context.fill(
+            closed(outerEdge),
+            with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: .white.opacity(0.24), location: 0),
+                    .init(color: .white.opacity(0.09), location: 0.10),
+                    .init(color: .white.opacity(0.04), location: 0.45),
+                    .init(color: .white.opacity(0.08), location: 0.88),
+                    .init(color: .white.opacity(0.19), location: 1)
+                ]),
+                startPoint: p(0, 0.5),
+                endPoint: p(1, 0.5)
+            )
+        )
+        // The air inside reads a little darker than the room.
+        context.fill(closed(cavityEdge), with: .color(.black.opacity(0.22)))
+        // Light that came down through the coffee, caught in the thick base.
+        softEllipse(context, center: p(0.5, 0.94), radiusX: cup.width * 0.26, radiusY: cup.height * 0.028,
+                    color: CafeTheme.amber.opacity(0.42 * min(1, Double(frame.fill) * 3)))
+    }
+
+    private func drawEdges(_ context: GraphicsContext) {
+        context.stroke(cavityEdge, with: .color(.white.opacity(0.20)), lineWidth: 1)
+        context.stroke(
+            outerEdge,
+            with: .linearGradient(
+                Gradient(colors: [.white.opacity(0.85), .white.opacity(0.30), .white.opacity(0.55)]),
+                startPoint: p(0, 0),
+                endPoint: p(1, 1)
+            ),
+            style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+        )
+        // The lip: the far side faint, the near side bright.
+        context.fill(Path(ellipseIn: rim), with: .color(.white.opacity(0.035)))
+        context.stroke(Path(ellipseIn: rim), with: .color(.white.opacity(0.30)), lineWidth: 1)
+        var near = Path()
+        near.addArc(
+            center: .zero, radius: 1,
+            startAngle: .degrees(12), endAngle: .degrees(168), clockwise: false,
+            transform: CGAffineTransform(translationX: rim.midX, y: rim.midY)
+                .scaledBy(x: rim.width / 2, y: rim.height / 2)
+        )
+        context.stroke(near, with: .color(.white.opacity(0.75)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+    }
+
+    /// Light running down the two walls of the glass, in the gap between them.
+    private func drawReflections(_ context: GraphicsContext) {
+        wallLight(context, from: p(0.065, 0.14), control: p(0.0, 0.50), to: p(0.135, 0.80),
+                  strength: 0.46, width: cup.width * 0.028)
+        wallLight(context, from: p(0.935, 0.16), control: p(1.0, 0.50), to: p(0.875, 0.78),
+                  strength: 0.20, width: cup.width * 0.020)
+    }
+
+    private func wallLight(_ context: GraphicsContext, from: CGPoint, control: CGPoint, to: CGPoint, strength: Double, width: CGFloat) {
+        var path = Path()
+        path.move(to: from)
+        path.addQuadCurve(to: to, control: control)
+        context.stroke(
             path,
             with: .linearGradient(
                 Gradient(stops: [
-                    .init(color: Color.white.opacity(0.98), location: 0),
-                    .init(color: CafeTheme.ceramic, location: 0.35),
-                    .init(color: CafeTheme.ceramicShadow.opacity(0.9), location: 1)
+                    .init(color: .clear, location: 0),
+                    .init(color: .white.opacity(strength), location: 0.22),
+                    .init(color: .white.opacity(strength * 0.55), location: 0.68),
+                    .init(color: .clear, location: 1)
                 ]),
-                startPoint: CGPoint(x: cup.minX, y: cup.minY),
-                endPoint: CGPoint(x: cup.maxX, y: cup.maxY)
-            )
-        )
-        var innerShade = context
-        innerShade.clip(to: innerPath(in: cup))
-        innerShade.fill(
-            innerPath(in: cup),
-            with: .linearGradient(
-                Gradient(colors: [
-                    Color.black.opacity(0.22),
-                    Color.black.opacity(0.08)
-                ]),
-                startPoint: CGPoint(x: cup.midX, y: cup.minY),
-                endPoint: CGPoint(x: cup.midX, y: cup.maxY)
-            )
+                startPoint: from,
+                endPoint: to
+            ),
+            style: StrokeStyle(lineWidth: width, lineCap: .round)
         )
     }
 
-    private func drawLiquid(context: GraphicsContext, cup: CGRect, time: TimeInterval, fill: CGFloat) {
-        let cavity = innerPath(in: cup)
-        let bounds = cavity.boundingRect
-        let fill = max(0, min(1, fill))
-        guard fill > 0.01 else { return }
+    // MARK: Coffee
 
-        let maxHeight = bounds.height * 0.86
-        let liquidHeight = maxHeight * fill
-        let surfaceY = bounds.maxY - liquidHeight - bounds.height * 0.02
+    private func drawLiquid(_ context: GraphicsContext) {
+        let fill = max(0, min(1, frame.fill))
+        guard fill > 0.004 else { return }
+
+        let cavity = closed(cavityEdge)
+        let bounds = cavity.boundingRect
+        let restY = bounds.maxY - bounds.height * 0.86 * fill
+
+        func surface(_ offset: CGFloat) -> Path {
+            var path = Path()
+            let steps = 28
+            for i in 0...steps {
+                let x = bounds.minX + bounds.width * CGFloat(i) / CGFloat(steps)
+                let point = CGPoint(x: x, y: surfaceY(at: x, restY: restY, bounds: bounds) + offset)
+                if i == 0 {
+                    path.move(to: point)
+                } else {
+                    path.addLine(to: point)
+                }
+            }
+            return path
+        }
+
+        var liquid = surface(0)
+        liquid.addLine(to: CGPoint(x: bounds.maxX, y: bounds.maxY + 4))
+        liquid.addLine(to: CGPoint(x: bounds.minX, y: bounds.maxY + 4))
+        liquid.closeSubpath()
 
         var ctx = context
         ctx.clip(to: cavity)
-
-        var liquid = Path()
-        liquid.move(to: CGPoint(x: bounds.minX - 4, y: bounds.maxY + 4))
-        liquid.addLine(to: CGPoint(x: bounds.minX - 4, y: surfaceY))
-        let steps = 18
-        for i in 0...steps {
-            let x = bounds.minX + bounds.width * CGFloat(i) / CGFloat(steps)
-            let wave = sin(time * 2.1 + Double(x) * 0.085) * 2.4
-                + sin(time * 1.3 + Double(x) * 0.16) * 1.2
-            liquid.addLine(to: CGPoint(x: x, y: surfaceY + CGFloat(wave)))
-        }
-        liquid.addLine(to: CGPoint(x: bounds.maxX + 4, y: bounds.maxY + 4))
-        liquid.closeSubpath()
-
         ctx.fill(
             liquid,
             with: .linearGradient(
                 Gradient(stops: [
-                    .init(color: CafeTheme.coffeeHighlight.opacity(0.95), location: 0),
-                    .init(color: CafeTheme.coffee, location: 0.28),
+                    .init(color: CafeTheme.coffeeHighlight, location: 0),
+                    .init(color: CafeTheme.coffee, location: 0.22),
                     .init(color: CafeTheme.espresso, location: 1)
                 ]),
-                startPoint: CGPoint(x: bounds.midX, y: surfaceY - 8),
+                startPoint: CGPoint(x: bounds.midX, y: restY),
                 endPoint: CGPoint(x: bounds.midX, y: bounds.maxY)
             )
         )
-
-        var highlight = Path()
-        let hy = surfaceY + 1.5
-        highlight.addEllipse(in: CGRect(
-            x: bounds.minX + bounds.width * 0.12,
-            y: hy - 5,
-            width: bounds.width * 0.76,
-            height: 10
-        ))
-        ctx.fill(highlight, with: .color(CafeTheme.foam.opacity(0.16)))
-
-        var sheen = Path()
-        sheen.addEllipse(in: CGRect(
-            x: bounds.minX + bounds.width * 0.18,
-            y: surfaceY + liquidHeight * 0.22,
-            width: bounds.width * 0.18,
-            height: liquidHeight * 0.38
-        ))
-        var sheenCtx = ctx
-        sheenCtx.addFilter(.blur(radius: 7))
-        sheenCtx.fill(sheen, with: .color(.white.opacity(0.10)))
-    }
-
-    private func drawRim(context: GraphicsContext, cup: CGRect) {
-        let ellipse = CGRect(
-            x: cup.minX + cup.width * 0.07,
-            y: cup.minY + cup.height * 0.015,
-            width: cup.width * 0.86,
-            height: cup.height * 0.16
-        )
-        context.fill(
-            Path(ellipseIn: ellipse.insetBy(dx: 5, dy: 4)),
-            with: .color(Color.black.opacity(0.18))
-        )
-        context.stroke(
-            Path(ellipseIn: ellipse),
+        // Round it: dark where the glass curves away, a soft light left of centre.
+        ctx.fill(
+            liquid,
             with: .linearGradient(
-                Gradient(colors: [
-                    .white,
-                    CafeTheme.ceramic,
-                    CafeTheme.ceramicShadow
+                Gradient(stops: [
+                    .init(color: .black.opacity(0.34), location: 0),
+                    .init(color: .clear, location: 0.20),
+                    .init(color: .white.opacity(0.07), location: 0.32),
+                    .init(color: .clear, location: 0.52),
+                    .init(color: .black.opacity(0.32), location: 1)
                 ]),
-                startPoint: CGPoint(x: ellipse.minX, y: ellipse.minY),
-                endPoint: CGPoint(x: ellipse.maxX, y: ellipse.maxY)
-            ),
-            lineWidth: 5
+                startPoint: CGPoint(x: bounds.minX, y: bounds.midY),
+                endPoint: CGPoint(x: bounds.maxX, y: bounds.midY)
+            )
         )
-        context.stroke(
-            Path(ellipseIn: ellipse.insetBy(dx: 1.2, dy: 1.2)),
-            with: .color(.white.opacity(0.55)),
-            lineWidth: 0.8
-        )
+        // Crema, melting into the coffee below it, with a line of foam on top.
+        var body = ctx
+        body.clip(to: liquid)
+        body.stroke(surface(9), with: .color(CafeTheme.crema.opacity(0.28)), lineWidth: 7)
+        body.stroke(surface(3.5), with: .color(CafeTheme.crema.opacity(0.92)), lineWidth: 7)
+        body.stroke(surface(0.9), with: .color(CafeTheme.foam.opacity(0.62)), lineWidth: 1.3)
     }
 
-    private func drawSpecular(context: GraphicsContext, cup: CGRect) {
-        var path = Path()
-        path.move(to: CGPoint(x: cup.minX + cup.width * 0.18, y: cup.minY + cup.height * 0.22))
-        path.addQuadCurve(
-            to: CGPoint(x: cup.minX + cup.width * 0.22, y: cup.minY + cup.height * 0.72),
-            control: CGPoint(x: cup.minX + cup.width * 0.08, y: cup.minY + cup.height * 0.48)
-        )
-        context.stroke(
-            path,
-            with: .color(.white.opacity(0.38)),
-            style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
-        )
+    private func surfaceY(at x: CGFloat, restY: CGFloat, bounds: CGRect) -> CGFloat {
+        let t = frame.time
+        let k = Double(x - bounds.minX)
+        let slosh = Double(frame.slosh)
+        let amplitude = 1.3 + 3.6 * slosh
+        let ripple = sin(t * 2.1 + k * 0.085) * amplitude + sin(t * 1.3 + k * 0.16) * amplitude * 0.5
+        // A stirred cup rocks from side to side and settles.
+        let side = Double((x - bounds.midX) / (bounds.width / 2))
+        let rock = slosh * sin(t * 8.5) * 6.5 * side
+        return restY + CGFloat(ripple + rock)
     }
 
-    private func drawSmoke(context: GraphicsContext, cup: CGRect, time: TimeInterval) {
-        let opacity = smoke ? 1.0 : 0.0
-        guard opacity > 0.01 else { return }
-        let origin = CGPoint(x: cup.midX, y: cup.minY + cup.height * 0.02)
-        for i in 0..<7 {
-            let seed = Double(i) * 0.93
-            let speed = 0.22 + Double(i) * 0.035
-            let progress = CGFloat((time * speed + seed).truncatingRemainder(dividingBy: 1.0))
-            if progress < 0 { continue }
-            var path = Path()
-            path.move(to: origin)
-            let lift = 92 * progress
-            let sway = sin(time * 1.5 + seed) * 16 * progress
-            let mid = CGPoint(
-                x: origin.x + sway * 0.45 + CGFloat(i - 3) * 2.2,
-                y: origin.y - lift * 0.55
-            )
-            let end = CGPoint(
-                x: origin.x + sway + CGFloat(i - 3) * 3.4,
-                y: origin.y - lift
-            )
-            path.move(to: CGPoint(x: origin.x + CGFloat(i - 3) * 3.0, y: origin.y + 6))
-            path.addCurve(
-                to: end,
-                control1: CGPoint(x: origin.x - 12 + CGFloat(i), y: mid.y + 10),
-                control2: CGPoint(x: mid.x + 14, y: end.y + 16)
-            )
-            var smokeCtx = context
-            smokeCtx.addFilter(.blur(radius: 1.6 + progress * 3.2))
-            smokeCtx.stroke(
-                path,
-                with: .color(Color.white.opacity((1 - progress) * 0.42 * opacity)),
-                style: StrokeStyle(lineWidth: 3.4 - progress * 2.1, lineCap: .round)
-            )
+    // MARK: Steam
+
+    private func drawSteam(_ context: GraphicsContext) {
+        let top = cup.minY + cup.height * 0.03
+        let amount = Double(frame.steam)
+        var blurred = context
+        blurred.addFilter(.blur(radius: cup.width * 0.032))
+        blurred.drawLayer { layer in
+            for wisp in 0..<3 {
+                let phase = Double(wisp) * 2.1
+                let rise = cup.height * CGFloat(0.44 + 0.07 * sin(frame.time * 0.55 + phase))
+                let baseX = cup.midX + cup.width * (CGFloat(wisp) - 1) * 0.17
+                var path = Path()
+                path.move(to: CGPoint(x: baseX, y: top))
+                let segments = 22
+                for i in 1...segments {
+                    let s = Double(i) / Double(segments)
+                    let sway = sin(s * 4.4 - frame.time * 0.9 + phase) * (2 + 12 * s)
+                        + sin(frame.time * 0.5 + phase) * 5 * s
+                    path.addLine(to: CGPoint(x: baseX + CGFloat(sway), y: top - rise * CGFloat(s)))
+                }
+                let strength = (wisp == 1 ? 0.44 : 0.31) * amount
+                layer.stroke(
+                    path,
+                    with: .linearGradient(
+                        Gradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .white.opacity(strength), location: 0.28),
+                            .init(color: .white.opacity(strength * 0.7), location: 0.62),
+                            .init(color: .clear, location: 1)
+                        ]),
+                        startPoint: CGPoint(x: baseX, y: top),
+                        endPoint: CGPoint(x: baseX, y: top - rise)
+                    ),
+                    style: StrokeStyle(lineWidth: cup.width * (wisp == 1 ? 0.055 : 0.042), lineCap: .round, lineJoin: .round)
+                )
+            }
         }
     }
 }
