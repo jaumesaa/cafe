@@ -28,7 +28,7 @@ Requires macOS 26 or later.
 ## 📥 Install
 
 ### Option A: Download
-Cafe comes with every AnyAction license, and is sold on its own at [anyaction.app/cafe](https://anyaction.app/cafe).
+Cafe is sold at [mainlab.es/cafe](https://mainlab.es/cafe/) (one payment, with every update), and comes with every AnyAction license.
 1. Open **Cafe.dmg** (signed and notarized by Apple).
 2. Drag **cafe** to your Applications folder.
 3. Open it from Spotlight.
@@ -47,6 +47,8 @@ chmod +x Scripts/install.sh
 ## 📦 Release
 
 `Scripts/release-dmg.sh` builds the signed, notarized **Cafe.dmg** (`--dry-run` to try the layout without notarizing).
+
+`Web/deploy.sh` then publishes it to mainlab.es, where it is sold: the sales page, the Stripe checkout behind it and the download are in [`Web/`](Web/README.md).
 
 ---
 

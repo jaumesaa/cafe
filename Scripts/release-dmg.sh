@@ -125,4 +125,4 @@ else
 fi
 
 print -P "%F{green}✔ $dmg%f"
-print "Upload it to anyaction.app/downloads/Cafe.dmg."
+print "Publish it for sale with Web/deploy.sh (mainlab.es/cafe). The copy that comes with AnyAction is anyaction.app/downloads/Cafe.dmg."
