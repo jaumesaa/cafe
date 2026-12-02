@@ -34,6 +34,10 @@ site="$web/site"
 for script in "$site"/api/*.php; do php -l "$script" >/dev/null || fail "syntax error in $script"; done
 
 files=("${(@f)$(cd "$site" && find . -type f | sed 's|^\./||' | sort)}")
+# The site's own pages that sitewide.py edits in place (footers, the tools list, the home's data).
+linked=(index.html servicios/index.html productos/index.html trabajos/index.html contacto/index.html
+        ca/index.html ca/serveis/index.html ca/productes/index.html ca/treballs/index.html ca/contacte/index.html
+        en/index.html en/services/index.html en/products/index.html en/work/index.html en/contact/index.html)
 
 if $check; then
   say "What would change on $host (nothing is changed)"
@@ -43,12 +47,14 @@ if $check; then
     [[ "$remote" == "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" ]] && print "  Cafe.dmg is already the same" || print "  Cafe.dmg would be uploaded"
   fi
   ssh "$host" "for f in stripe.key stripe-webhook.key Cafe.dmg; do [ -s $data/\$f ] && echo \"  $data/\$f: present\" || echo \"  $data/\$f: MISSING\"; done"
+  say "Links to Cafe from the rest of the site"
+  ssh "$host" "python3 - $webroot --check" < "$web/sitewide.py"
   exit 0
 fi
 
 stamp=$(date +%Y%m%d-%H%M%S)
 say "Saving what is about to be replaced (/home/main/backups/cafe-web-$stamp.tgz)"
-print -l "${files[@]}" | ssh "$host" "cd $webroot && mkdir -p /home/main/backups && tar czf /home/main/backups/cafe-web-$stamp.tgz --ignore-failed-read -T - sitemap.xml 2>/dev/null; true"
+print -l "${files[@]}" "${linked[@]}" | ssh "$host" "cd $webroot && mkdir -p /home/main/backups && tar czf /home/main/backups/cafe-web-$stamp.tgz --ignore-failed-read -T - sitemap.xml 2>/dev/null; true"
 
 say "Private folder for the installer, the purchases and the secrets"
 ssh "$host" "install -d -m 0700 -o main -g main $data"
@@ -61,6 +67,9 @@ fi
 
 say "Publishing the pages"
 rsync -rlt --checksum --chmod=D0755,F0644 --chown=main:main "$site/" "$host:$webroot/"
+
+say "Linking to Cafe from the rest of the site"
+ssh "$host" "python3 - $webroot" < "$web/sitewide.py"
 
 say "Listing Cafe in the sitemap"
 ssh "$host" "python3 - $webroot/sitemap.xml" <<'PY'

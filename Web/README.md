@@ -18,6 +18,7 @@ construido.
 | `media/` | Capturas de Cafe 2, el icono y las tarjetas para compartir. |
 | `api/` | PHP: abrir el pago, confirmar la compra, el webhook de Stripe y la descarga. |
 | `preview/`, `preview.sh` | Vista previa local con un Stripe de mentira. |
+| `sitewide.py` | Hace que el resto de mainlab.es enlace a Cafe: el pie de cada página, la lista de herramientas de Productos y los datos de la portada para buscadores. Corre sobre el HTML del servidor y no repite lo ya hecho. |
 | `deploy.sh` | Publica en el servidor. |
 
 ## El recorrido de una compra
@@ -70,8 +71,13 @@ Web/deploy.sh
 ```
 
 Publica: guarda copia de lo que va a reemplazar, sube `Cafe.dmg` (tiene que estar
-notarizado, de `Scripts/release-dmg.sh`), copia las páginas sin borrar nada más y añade
-Cafe al sitemap.
+notarizado, de `Scripts/release-dmg.sh`), copia las páginas sin borrar nada más, enlaza
+Cafe desde el resto del sitio (`sitewide.py`) y lo añade al sitemap.
+
+Fuera de este repositorio, en el servidor: nginx redirige la dirección antigua
+`/apps/cafe/` a `/cafe/` (`/etc/nginx/sites-enabled/mainlab.es.conf`), y el regalo de
+AnyAction es otra copia del mismo instalador, en `/var/lib/anyaction/releases/Cafe.dmg`
+(se sube aparte, como dice `docs/GO-LIVE.md` de AnyAction).
 
 Una versión nueva de Cafe: `Scripts/release-dmg.sh` y `Web/deploy.sh`. Si cambian
 `assets/cafe-store.css` o `.js`, sube `STAMP` en `build.py` (el servidor los cachea un año).

@@ -31,13 +31,15 @@ VERSION = "2.0"
 SUPPORT = "main@mainlab.es"
 
 LANGS = {
-    "es": {"page": "/cafe/", "thanks": "/cafe/gracias/", "products": "/productos/", "terms": "https://anyaction.app/es/terms", "privacy": "/legal/privacidad.html"},
-    "ca": {"page": "/ca/cafe/", "thanks": "/ca/cafe/gracies/", "products": "/ca/productes/", "terms": "https://anyaction.app/es/terms", "privacy": "/legal/privacidad.html"},
-    "en": {"page": "/en/cafe/", "thanks": "/en/cafe/thanks/", "products": "/en/products/", "terms": "https://anyaction.app/terms", "privacy": "/legal/privacy-policy.html"},
+    "es": {"home": "/", "page": "/cafe/", "thanks": "/cafe/gracias/", "products": "/productos/", "terms": "https://anyaction.app/es/terms", "privacy": "/legal/privacidad.html"},
+    "ca": {"home": "/ca/", "page": "/ca/cafe/", "thanks": "/ca/cafe/gracies/", "products": "/ca/productes/", "terms": "https://anyaction.app/es/terms", "privacy": "/legal/privacidad.html"},
+    "en": {"home": "/en/", "page": "/en/cafe/", "thanks": "/en/cafe/thanks/", "products": "/en/products/", "terms": "https://anyaction.app/terms", "privacy": "/legal/privacy-policy.html"},
 }
 
 COPY = {
     "es": {
+        "crumb.products": "Proyectos propios",
+        "crumb.cafe": "Cafe para Mac",
         "meta.description": "Cafe mantiene tu Mac despierto el tiempo que elijas, desde la barra de menús. Una app pequeña de mainlab para macOS 26 o posterior. 4,99 €, pago único.",
         "hero.lead": "Cafe mantiene tu Mac despierto el tiempo que elijas, desde la barra de menús.",
         "buy.aria": "Comprar Cafe para Mac",
@@ -85,6 +87,8 @@ COPY = {
         "thanks.noscript": f"Esta página necesita JavaScript para mostrar tu descarga. Tienes el enlace en tu correo; si no llega, escríbenos a {SUPPORT}.",
     },
     "ca": {
+        "crumb.products": "Projectes propis",
+        "crumb.cafe": "Cafe per a Mac",
         "meta.description": "Cafe manté el teu Mac despert el temps que triïs, des de la barra de menús. Una app petita de mainlab per a macOS 26 o posterior. 4,99 €, pagament únic.",
         "hero.lead": "Cafe manté el teu Mac despert el temps que triïs, des de la barra de menús.",
         "buy.aria": "Comprar Cafe per a Mac",
@@ -132,6 +136,8 @@ COPY = {
         "thanks.noscript": f"Aquesta pàgina necessita JavaScript per mostrar la teva descàrrega. Tens l’enllaç al teu correu; si no arriba, escriu-nos a {SUPPORT}.",
     },
     "en": {
+        "crumb.products": "Our products",
+        "crumb.cafe": "Cafe for Mac",
         "meta.description": "Cafe keeps your Mac awake for as long as you choose, from the menu bar. A small app by mainlab for macOS 26 or later. €4.99, one-time payment.",
         "hero.lead": "Cafe keeps your Mac awake for as long as you choose, from the menu bar.",
         "buy.aria": "Buy Cafe for Mac",
@@ -336,6 +342,15 @@ def sales_page(lang: str) -> str:
                 entry["softwareVersion"] = VERSION
                 entry["fileSize"] = dmg_size("en")
                 entry["offers"] = {"@type": "Offer", "price": "4.99", "priceCurrency": "EUR"}
+        # Where the page sits in the site: mainlab > products > Cafe.
+        trail = [("mainlab", "https://mainlab.es" + paths["home"]), (t["crumb.products"], "https://mainlab.es" + paths["products"]), (t["crumb.cafe"], "https://mainlab.es" + paths["page"])]
+        data.append({
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": n, "name": name, "item": url} for n, (name, url) in enumerate(trail, 1)
+            ],
+        })
         return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "</script>"
 
     html, count = re.subn(r'<script type="application/ld\+json">(.*?)</script>', structured, html, flags=re.S)
