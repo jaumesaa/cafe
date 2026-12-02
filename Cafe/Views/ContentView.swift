@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     @State private var showAbout = false
+    @State private var showSettings = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -22,8 +23,13 @@ struct ContentView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
 
-            GlassCircleButton(symbol: "info", help: "About Cafe") {
-                showAbout = true
+            HStack(spacing: 8) {
+                GlassCircleButton(symbol: "gearshape", help: "Settings") {
+                    showSettings = true
+                }
+                GlassCircleButton(symbol: "info", help: "About Cafe") {
+                    showAbout = true
+                }
             }
             .padding(.top, 9)
             .padding(.trailing, 12)
@@ -36,6 +42,10 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showAbout) {
             AboutSheetView()
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsSheetView()
+                .environmentObject(appState)
         }
         .animation(CafeMotion.scene, value: appState.isActive)
         .transaction { transaction in
@@ -54,6 +64,9 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .cafeShowAbout)) { _ in
             showAbout = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cafeShowSettings)) { _ in
+            showSettings = true
+        }
     }
 
     private var isOnScreen: Bool {
@@ -66,7 +79,7 @@ struct ContentView: View {
 private struct SetupSessionView: View {
     @EnvironmentObject private var appState: AppState
 
-    @State private var stirredAt: Date?
+    @State private var stir = CupStir()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -74,7 +87,7 @@ private struct SetupSessionView: View {
                 fill: 1,
                 smoke: true,
                 active: false,
-                stirredAt: stirredAt,
+                stir: stir,
                 paused: !appState.isWindowVisible || !appState.isScreenAvailable
             )
             .frame(height: 262)
@@ -84,7 +97,7 @@ private struct SetupSessionView: View {
                     .frame(width: 150, height: 160)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        stirredAt = Date()
+                        stir.push(-stir.direction)
                         Haptics.choice()
                     }
                     .help("Give it a stir")
@@ -120,9 +133,9 @@ private struct SetupSessionView: View {
             CreditsFooter()
                 .padding(.bottom, 9)
         }
-        .onChange(of: appState.durationSeconds) {
-            // A new measure of coffee: the surface moves.
-            stirredAt = Date()
+        .onChange(of: appState.durationSeconds) { before, after in
+            // A new measure of coffee: the surface is pushed the way the duration went.
+            stir.push(after > before ? 1 : -1)
         }
     }
 }
@@ -132,7 +145,7 @@ private struct SetupSessionView: View {
 private struct ActiveSessionView: View {
     @EnvironmentObject private var appState: AppState
 
-    @State private var stirredAt: Date?
+    @State private var stir = CupStir()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -145,7 +158,7 @@ private struct ActiveSessionView: View {
                 active: true,
                 sessionEnd: appState.endDate,
                 sessionLength: appState.totalSeconds,
-                stirredAt: stirredAt,
+                stir: stir,
                 paused: !appState.isWindowVisible || !appState.isScreenAvailable
             )
             .frame(height: 346)
@@ -154,7 +167,7 @@ private struct ActiveSessionView: View {
                     .frame(width: 195, height: 212)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        stirredAt = Date()
+                        stir.push(-stir.direction)
                         Haptics.choice()
                     }
             }

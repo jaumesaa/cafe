@@ -15,6 +15,14 @@ final class AppState: ObservableObject {
     @Published var totalSeconds: TimeInterval = 0
     @Published var showAdvancedShutdown: Bool = false
     @Published var shutdownWhenDone: Bool = false
+    /// The cup in the menu bar: in the menu bar's own colour, or in the coffee's.
+    @Published var menuBarIconStyle = MenuBarIconStyle.saved {
+        didSet {
+            guard menuBarIconStyle != oldValue else { return }
+            MenuBarIconStyle.saved = menuBarIconStyle
+            statusItem.setStyle(menuBarIconStyle)
+        }
+    }
     /// False while the main window is ordered out or fully covered — its animations pause.
     @Published var isWindowVisible: Bool = true {
         didSet {
@@ -28,7 +36,7 @@ final class AppState: ObservableObject {
         }
     }
     /// False while the displays sleep, the screen is locked or the session is switched
-    /// out — every animation pauses.
+    /// out — the window's animations pause.
     @Published private(set) var isScreenAvailable: Bool = true
 
     let engine = CaffeinateEngine()
@@ -46,7 +54,7 @@ final class AppState: ObservableObject {
         return max(0, min(1, remainingSeconds / totalSeconds))
     }
 
-    /// Smoke when unlimited, or when remaining > 75% of total.
+    /// The cup in the window steams when unlimited, or when remaining > 75% of total.
     var shouldShowSmoke: Bool {
         guard isActive else { return false }
         if isUnlimited { return true }
@@ -72,6 +80,9 @@ final class AppState: ObservableObject {
         statusItem.onStop = { [weak self] in
             self?.stop()
         }
+        statusItem.onStyleChosen = { [weak self] style in
+            self?.menuBarIconStyle = style
+        }
         statusItem.onMenuVisibilityChanged = { [weak self] isOpen in
             guard let self else { return }
             // Opening the menu shows the countdown: refresh it now, then every second.
@@ -89,7 +100,6 @@ final class AppState: ObservableObject {
         screenActivity.onChange = { [weak self] available in
             guard let self else { return }
             self.isScreenAvailable = available
-            self.statusItem.setScreenAvailable(available)
             if available {
                 self.tick()
             } else {
@@ -120,7 +130,6 @@ final class AppState: ObservableObject {
 
         statusItem.show(
             fillLevel: fillLevel,
-            showSmoke: shouldShowSmoke,
             remainingText: statusRemainingText(),
             isUnlimited: isUnlimited
         )
@@ -198,8 +207,8 @@ final class AppState: ObservableObject {
 
     /// One timer at a time, rescheduled after every tick. The countdown text changes
     /// once per second, so that is the pace while it is on screen. Otherwise only the
-    /// menu-bar cup is visible, and it changes only when the fill drops by one step or
-    /// the steam stops, so the next wake-up is at that moment (or the end).
+    /// menu-bar cup is visible, and it changes only when the fill drops by one step, so
+    /// the next wake-up is at that moment (or the end).
     /// Anything that must look smooth (the cup in the window) derives its own value
     /// from `endDate` per frame instead of being pushed from here.
     private func scheduleTick() {
@@ -229,18 +238,12 @@ final class AppState: ObservableObject {
         tickTimer = timer
     }
 
-    /// Time until the menu-bar cup looks different: the next fill step, or the steam
-    /// stopping at 75%.
+    /// Time until the menu-bar cup looks different: its next fill step.
     private func secondsUntilIconChange(remaining: TimeInterval) -> TimeInterval {
         guard totalSeconds > 0 else { return remaining }
         let steps = StatusItemController.fillSteps
         let step = (max(0, min(1, remaining / totalSeconds)) * steps).rounded()
-        var next = remaining - (step - 0.5) / steps * totalSeconds
-        let smokeEnds = remaining - 0.75 * totalSeconds
-        if smokeEnds > 0 {
-            next = min(next, smokeEnds)
-        }
-        return max(0, next)
+        return max(0, remaining - (step - 0.5) / steps * totalSeconds)
     }
 
     private func tick() {
@@ -256,7 +259,6 @@ final class AppState: ObservableObject {
 
         statusItem.update(
             fillLevel: fillLevel,
-            showSmoke: shouldShowSmoke,
             remainingText: statusRemainingText(),
             isUnlimited: isUnlimited
         )

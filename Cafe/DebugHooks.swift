@@ -11,6 +11,9 @@ import Darwin
 ///   CAFE_REOPEN=1               bring the window back after the autostart (active view)
 ///   CAFE_ACTIVATE=1             ask to become the front app
 ///   CAFE_ABOUT=1                open the About sheet
+///   CAFE_SETTINGS=1             open the Settings sheet
+///   CAFE_ICONS=<folder>         write the menu-bar cup, enlarged, in both styles and at
+///                               several levels, then quit
 ///   CAFE_HOLD_SLIDER=Minutes    show that slider as if it were being dragged
 ///   CAFE_SCRIPT=<steps>         mouse steps in window points from the top-left corner,
 ///                               e.g. "click 162 371; drag 192 524 290 524; wait 1"
@@ -47,6 +50,13 @@ enum DebugHooks {
         }
         if env["CAFE_ABOUT"] == "1" {
             after(delay) { NotificationCenter.default.post(name: .cafeShowAbout, object: nil) }
+        }
+        if env["CAFE_SETTINGS"] == "1" {
+            after(delay) { NotificationCenter.default.post(name: .cafeShowSettings, object: nil) }
+        }
+        if let folder = env["CAFE_ICONS"] {
+            dumpIcons(to: folder)
+            exit(0)
         }
         if let script = env["CAFE_SCRIPT"] {
             delay += 0.4
@@ -134,6 +144,46 @@ enum DebugHooks {
                 pressure: type == .leftMouseUp ? 0 : 1
             ) else { return }
             NSApp.postEvent(event, atStart: false)
+        }
+    }
+
+    // MARK: Menu-bar icon
+
+    /// The cup at 8× on a strip of light and of dark menu bar, to judge its shape.
+    private static func dumpIcons(to folder: String) {
+        let renderer = CupStatusIconRenderer()
+        let levels: [Double] = [1, 0.75, 0.5, 0.25, 0]
+        let cell: CGFloat = 176
+        for style in MenuBarIconStyle.allCases {
+            for dark in [false, true] {
+                let size = NSSize(width: cell * CGFloat(levels.count), height: cell)
+                let sheet = NSImage(size: size)
+                sheet.lockFocus()
+                (dark ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.90, alpha: 1)).setFill()
+                NSRect(origin: .zero, size: size).fill()
+                NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                    for (index, level) in levels.enumerated() {
+                        let icon = renderer.image(size: NSSize(width: cell, height: cell), fillLevel: level, style: style)
+                        let rect = NSRect(x: cell * CGFloat(index), y: 0, width: cell, height: cell)
+                        if icon.isTemplate {
+                            // What the menu bar does with a template: its own colour through the shape.
+                            let tinted = NSImage(size: rect.size, flipped: false) { bounds in
+                                icon.draw(in: bounds)
+                                (dark ? NSColor.white : NSColor.black).set()
+                                bounds.fill(using: .sourceAtop)
+                                return true
+                            }
+                            tinted.draw(in: rect)
+                        } else {
+                            icon.draw(in: rect)
+                        }
+                    }
+                }
+                sheet.unlockFocus()
+                guard let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                      let png = rep.representation(using: .png, properties: [:]) else { continue }
+                try? png.write(to: URL(fileURLWithPath: "\(folder)/icon-\(style.rawValue)-\(dark ? "dark" : "light").png"))
+            }
         }
     }
 

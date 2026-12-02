@@ -16,12 +16,12 @@ Requires macOS 26 or later.
 - **Liquid Glass Interface:** A double-walled glass of coffee on a dark roast backdrop, with glass controls that follow the pointer: every button lifts on hover, gives when pressed and springs back.
 - **One-tap Presets:** 15m, 30m, 1h, 2h, 4h or ∞, in a glass segmented control whose selection slides between them.
 - **Precise Sliders:** Click anywhere on a track to jump, drag the thumb (it turns into a drop of clear glass, with a trackpad tick on every step), or step with − and +.
-- **Dynamic Menu Bar Visualizer:** A detailed coffee cup appears in your menu bar while active and gradually empties as time elapses.
-- **Fluid Steam Effect:** Subtle rising steam while the coffee is fresh (>75% remaining or infinite session).
+- **Menu Bar Cup:** A coffee cup on its saucer appears in the menu bar while active and gradually empties as time elapses. By default it takes the menu bar's own colour, like every other icon; Settings (or the cup's menu) switches it to coffee browns.
+- **Steaming Glass:** In the window, the coffee steams while it is fresh (>75% remaining or infinite session) and rocks when you change the duration or tap the glass.
 - **Flexible Timer:** Dial in hours and minutes, or leave at 0:00 for an unlimited keep-awake session. A running session shows the time left and when it ends.
 - **Zero Background Overhead:** Leaves no permanent background daemons or login items; cleanly dismisses when idle or finished.
 - **Universal Binary:** Optimized for both Apple Silicon (M1/M2/M3/M4) and Intel MacBooks.
-- **Light on the battery:** the menu-bar cup only redraws when it changes, and the steam pauses while the display sleeps.
+- **Light on the battery:** the menu-bar cup is a still picture that is drawn again only when the coffee goes down a step; the window stops drawing while it is hidden.
 
 ---
 

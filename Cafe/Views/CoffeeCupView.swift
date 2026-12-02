@@ -1,5 +1,54 @@
 import SwiftUI
 
+/// A nudge to the coffee. `count` changes with every nudge; `direction` is the way it was
+/// pushed (+1 to the right, -1 to the left).
+struct CupStir: Equatable {
+    var count = 0
+    var direction: CGFloat = 1
+
+    mutating func push(_ direction: CGFloat) {
+        count += 1
+        self.direction = direction
+    }
+}
+
+/// The coffee's own motion, carried from frame to frame, so that nudges add up instead of
+/// starting the animation again: the surface rocks like a liquid (a damped spring) and
+/// trembles while it is being disturbed, and both die down by themselves.
+@MainActor
+final class CupMotion {
+    /// How far the surface is raised at the right wall, in points (negative: at the left).
+    private(set) var tilt: CGFloat = 0
+    /// 0…1: how disturbed the surface is. Follows the nudges smoothly, never in steps.
+    private(set) var agitation: CGFloat = 0
+
+    private var tiltVelocity: CGFloat = 0
+    private var energy: CGFloat = 0
+    private var lastTime: TimeInterval?
+
+    func push(_ direction: CGFloat) {
+        tiltVelocity = max(-70, min(70, tiltVelocity + direction * 26))
+        energy = min(1, energy + 0.30)
+    }
+
+    func advance(to time: TimeInterval) {
+        defer { lastTime = time }
+        guard let lastTime else { return }
+        // A pause (hidden window, a stalled frame) never turns into a jump.
+        var remaining = CGFloat(min(0.1, max(0, time - lastTime)))
+        let omega: CGFloat = 2 * .pi * 1.25
+        let damping: CGFloat = 0.16
+        while remaining > 0 {
+            let dt = min(remaining, 1.0 / 120.0)
+            remaining -= dt
+            tiltVelocity += (-omega * omega * tilt - 2 * damping * omega * tiltVelocity) * dt
+            tilt += tiltVelocity * dt
+            energy *= exp(-1.6 * dt)
+            agitation += (energy - agitation) * (1 - exp(-9 * dt))
+        }
+    }
+}
+
 /// The hero: a double-walled glass of coffee. The coffee is the session — it drains as
 /// the time runs out and steams while it is fresh.
 struct CoffeeCupView: View {
@@ -11,22 +60,29 @@ struct CoffeeCupView: View {
     /// having to publish a new value for each frame.
     var sessionEnd: Date? = nil
     var sessionLength: TimeInterval = 0
-    /// Last time the coffee was stirred (a tap, a new duration): it sloshes for a moment.
-    var stirredAt: Date? = nil
+    /// Nudges from outside (a tap, the duration changing): the coffee rocks and settles.
+    var stir = CupStir()
     /// Stops the per-frame redraw entirely (window hidden or covered).
     var paused: Bool = false
 
     /// When `smoke` last changed, so the steam fades in and out instead of popping.
     @State private var steamChangedAt = Date.distantPast
+    @State private var motion = CupMotion()
+    /// True for a few seconds after a nudge: the cup then draws at the display's pace.
+    @State private var lively = false
+    @State private var calmDown: Task<Void, Never>?
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { timeline in
+        TimelineView(.animation(minimumInterval: lively ? 1.0 / 60.0 : 1.0 / 30.0, paused: paused)) { timeline in
             let now = timeline.date
+            let time = now.timeIntervalSinceReferenceDate
+            let _ = motion.advance(to: time)
             let frame = CupFrame(
-                time: now.timeIntervalSinceReferenceDate,
+                time: time,
                 fill: liveFill(at: now),
                 steam: steamAmount(at: now),
-                slosh: slosh(at: now),
+                tilt: motion.tilt,
+                agitation: motion.agitation,
                 active: active
             )
             Canvas { context, size in
@@ -36,7 +92,26 @@ struct CoffeeCupView: View {
         .onChange(of: smoke) {
             steamChangedAt = Date()
         }
+        .onChange(of: stir) {
+            motion.push(stir.direction)
+            wake()
+        }
+        .onDisappear {
+            calmDown?.cancel()
+        }
         .accessibilityHidden(true)
+    }
+
+    /// Smooth frames while the coffee moves, back to the calm pace once it has settled.
+    private func wake() {
+        lively = true
+        calmDown?.cancel()
+        calmDown = Task {
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled {
+                lively = false
+            }
+        }
     }
 
     private func liveFill(at date: Date) -> CGFloat {
@@ -49,13 +124,6 @@ struct CoffeeCupView: View {
         let eased = progress * progress * (3 - 2 * progress)
         return CGFloat(smoke ? eased : 1 - eased)
     }
-
-    private func slosh(at date: Date) -> CGFloat {
-        guard let stirredAt else { return 0 }
-        let elapsed = date.timeIntervalSince(stirredAt)
-        guard elapsed >= 0, elapsed < 2.4 else { return 0 }
-        return CGFloat(exp(-elapsed * 2.4))
-    }
 }
 
 /// Everything one frame of the cup depends on.
@@ -63,7 +131,8 @@ private struct CupFrame {
     var time: TimeInterval
     var fill: CGFloat
     var steam: CGFloat
-    var slosh: CGFloat
+    var tilt: CGFloat
+    var agitation: CGFloat
     var active: Bool
 }
 
@@ -336,13 +405,14 @@ private struct CupPainter {
     private func surfaceY(at x: CGFloat, restY: CGFloat, bounds: CGRect) -> CGFloat {
         let t = frame.time
         let k = Double(x - bounds.minX)
-        let slosh = Double(frame.slosh)
-        let amplitude = 1.3 + 3.6 * slosh
+        let agitation = Double(frame.agitation)
+        // The waves never restart: their phase runs on the clock and only their size
+        // follows how disturbed the coffee is.
+        let amplitude = 1.2 + 3.0 * agitation
         let ripple = sin(t * 2.1 + k * 0.085) * amplitude + sin(t * 1.3 + k * 0.16) * amplitude * 0.5
-        // A stirred cup rocks from side to side and settles.
-        let side = Double((x - bounds.midX) / (bounds.width / 2))
-        let rock = slosh * sin(t * 8.5) * 6.5 * side
-        return restY + CGFloat(ripple + rock)
+        let tremble = sin(t * 11.0 + k * 0.31) * 0.9 * agitation
+        let side = (x - bounds.midX) / (bounds.width / 2)
+        return restY + CGFloat(ripple + tremble) + frame.tilt * side
     }
 
     // MARK: Steam

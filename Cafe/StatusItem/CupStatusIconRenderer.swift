@@ -1,167 +1,125 @@
 import AppKit
 
-/// Custom-drawn coffee cup for the menu bar — premium, non-emoji, non-SF-Symbol final look.
-/// Drawn to fill a ~22×22 pt status item with minimal padding.
+/// How the cup in the menu bar is drawn.
+enum MenuBarIconStyle: String, CaseIterable, Sendable {
+    /// One colour, the menu bar's own: it sits among the other icons like one of them.
+    case monochrome
+    /// The coffee in its browns.
+    case color
+
+    private static let defaultsKey = "menuBarIconStyle"
+
+    static var saved: MenuBarIconStyle {
+        get { UserDefaults.standard.string(forKey: defaultsKey).flatMap(MenuBarIconStyle.init) ?? .monochrome }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: defaultsKey) }
+    }
+}
+
+/// The coffee cup of the menu bar: a cup on its saucer, drawn by hand for 22 × 22 points,
+/// whose coffee goes down as the session runs out. It is a still picture — nothing in it
+/// moves on its own, so it is drawn again only when the level changes.
 final class CupStatusIconRenderer {
-    func image(
-        size: NSSize,
-        fillLevel: Double,
-        smokeProgress: CGFloat,
-        phase: CGFloat
-    ) -> NSImage {
+    /// The grid the cup is designed on; any other size is this one scaled.
+    static let designSize: CGFloat = 22
+
+    func image(size: NSSize, fillLevel: Double, style: MenuBarIconStyle) -> NSImage {
         let fill = CGFloat(max(0, min(1, fillLevel)))
-        let image = NSImage(size: size, flipped: true) { [weak self] rect in
-            guard let self, let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            self.draw(
-                in: ctx,
-                size: rect.size,
-                fillLevel: fill,
-                smokeProgress: smokeProgress,
-                phase: phase
-            )
+        let image = NSImage(size: size, flipped: true) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let scale = min(rect.width, rect.height) / Self.designSize
+            ctx.saveGState()
+            ctx.scaleBy(x: scale, y: scale)
+            Self.draw(in: ctx, fillLevel: fill, style: style)
+            ctx.restoreGState()
             return true
         }
-        image.isTemplate = false
+        // A template image takes the colour the menu bar gives every other icon (and its
+        // highlight when the menu is open); only its shape matters.
+        image.isTemplate = style == .monochrome
         return image
     }
 
-    private func draw(
-        in ctx: CGContext,
-        size: NSSize,
-        fillLevel: CGFloat,
-        smokeProgress: CGFloat,
-        phase: CGFloat
-    ) {
-        let w = size.width
-        let h = size.height
+    private static func draw(in ctx: CGContext, fillLevel: CGFloat, style: MenuBarIconStyle) {
+        let ink: CGColor = style == .monochrome
+            ? NSColor.black.cgColor
+            : NSColor.labelColor.cgColor
 
-        let s = max(0, min(1, smokeProgress))
-
-        // Full-size cup (no smoke) — the size that feels right.
-        let fullTop: CGFloat = 0.24
-        let fullBottom: CGFloat = 0.83
-        let fullLeft: CGFloat = 0.155
-        let fullRight: CGFloat = 0.67
-
-        // Slightly smaller cup while smoke is present, nudged down to make room above.
-        let smokeTop: CGFloat = 0.36
-        let smokeBottom: CGFloat = 0.84
-        let smokeLeft: CGFloat = 0.20
-        let smokeRight: CGFloat = 0.625
-
-        let cupTop = h * lerp(fullTop, smokeTop, s)
-        let cupBottom = h * lerp(fullBottom, smokeBottom, s)
-        let cupLeft = w * lerp(fullLeft, smokeLeft, s)
-        let cupRight = w * lerp(fullRight, smokeRight, s)
-        let cupMidTopWidth = cupRight - cupLeft
-        let cupBottomInset = cupMidTopWidth * 0.107
-
-        if s > 0.001 {
-            drawSmoke(in: ctx, width: w, cupTop: cupTop, phase: phase, intensity: s)
-        }
-
+        // The cup: straight rim, sides that close in a little, a round bottom.
+        let top: CGFloat = 4.6
+        let bottom: CGFloat = 15.4
+        let left: CGFloat = 3.4
+        let right: CGFloat = 14.4
         let body = CGMutablePath()
-        body.move(to: CGPoint(x: cupLeft, y: cupTop))
-        body.addLine(to: CGPoint(x: cupRight, y: cupTop))
-        body.addLine(to: CGPoint(x: cupRight - cupBottomInset, y: cupBottom))
-        body.addQuadCurve(
-            to: CGPoint(x: cupLeft + cupBottomInset, y: cupBottom),
-            control: CGPoint(x: w * 0.42, y: cupBottom + h * 0.03)
-        )
+        body.move(to: CGPoint(x: left, y: top))
+        body.addLine(to: CGPoint(x: right, y: top))
+        body.addLine(to: CGPoint(x: right - 0.7, y: bottom - 3.4))
+        body.addQuadCurve(to: CGPoint(x: right - 3.9, y: bottom), control: CGPoint(x: right - 1.0, y: bottom))
+        body.addLine(to: CGPoint(x: left + 3.9, y: bottom))
+        body.addQuadCurve(to: CGPoint(x: left + 0.7, y: bottom - 3.4), control: CGPoint(x: left + 1.0, y: bottom))
         body.closeSubpath()
 
-        let fill = max(0.05, fillLevel)
-        let liquidTop = cupBottom - (cupBottom - cupTop) * fill
+        // The coffee sits inside the wall with a hair of air around it, so that in one
+        // colour the cup and what is in it still read as two things.
+        let inset: CGFloat = 1.75
+        let cavityTop = top + inset
+        let cavityBottom = bottom - inset
+        let cavity = CGMutablePath()
+        cavity.move(to: CGPoint(x: left + inset, y: cavityTop))
+        cavity.addLine(to: CGPoint(x: right - inset, y: cavityTop))
+        cavity.addLine(to: CGPoint(x: right - inset - 0.5, y: cavityBottom - 2.0))
+        cavity.addQuadCurve(to: CGPoint(x: right - inset - 2.6, y: cavityBottom), control: CGPoint(x: right - inset - 0.7, y: cavityBottom))
+        cavity.addLine(to: CGPoint(x: left + inset + 2.6, y: cavityBottom))
+        cavity.addQuadCurve(to: CGPoint(x: left + inset + 0.5, y: cavityBottom - 2.0), control: CGPoint(x: left + inset + 0.7, y: cavityBottom))
+        cavity.closeSubpath()
 
-        ctx.saveGState()
-        ctx.addPath(body)
-        ctx.clip()
-
-        let liquidColors = [
-            NSColor(calibratedRed: 0.42, green: 0.24, blue: 0.12, alpha: 0.95).cgColor,
-            NSColor(calibratedRed: 0.22, green: 0.12, blue: 0.06, alpha: 0.98).cgColor
-        ]
-        if let gradient = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: liquidColors as CFArray,
-            locations: [0, 1]
-        ) {
-            ctx.drawLinearGradient(
-                gradient,
-                start: CGPoint(x: w * 0.5, y: liquidTop),
-                end: CGPoint(x: w * 0.5, y: cupBottom),
-                options: []
-            )
-        }
-
-        let wave = CGMutablePath()
-        let amp: CGFloat = 0.75
-        wave.move(to: CGPoint(x: cupLeft, y: liquidTop))
-        for i in 0..<8 {
-            let t = CGFloat(i) / 7.0
-            let x = cupLeft + cupMidTopWidth * t
-            let y = liquidTop + sin(phase * 2 + t * .pi * 2) * amp
-            wave.addLine(to: CGPoint(x: x, y: y))
-        }
-        wave.addLine(to: CGPoint(x: cupRight, y: liquidTop + 2.5))
-        wave.addLine(to: CGPoint(x: cupLeft, y: liquidTop + 2.5))
-        wave.closeSubpath()
-        ctx.setFillColor(NSColor(calibratedRed: 0.62, green: 0.40, blue: 0.22, alpha: 0.35).cgColor)
-        ctx.addPath(wave)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        ctx.setStrokeColor(NSColor.labelColor.withAlphaComponent(0.88).cgColor)
-        ctx.setLineWidth(1.35)
-        ctx.setLineJoin(.round)
-        ctx.addPath(body)
-        ctx.strokePath()
-
-        let rim = CGRect(x: cupLeft - 0.6, y: cupTop - 1.4, width: cupMidTopWidth + 1.2, height: 2.8)
-        ctx.setStrokeColor(NSColor.labelColor.withAlphaComponent(0.58).cgColor)
-        ctx.setLineWidth(1.15)
-        ctx.strokeEllipse(in: rim)
-
-        // Larger, clearer handle that still clears the status-item edge.
-        let handle = CGMutablePath()
-        handle.move(to: CGPoint(x: cupRight - 0.4, y: cupTop + h * 0.07))
-        handle.addCurve(
-            to: CGPoint(x: cupRight - 0.4, y: cupTop + h * 0.40),
-            control1: CGPoint(x: cupRight + w * 0.22, y: cupTop + h * 0.06),
-            control2: CGPoint(x: cupRight + w * 0.22, y: cupTop + h * 0.40)
-        )
-        ctx.setStrokeColor(NSColor.labelColor.withAlphaComponent(0.84).cgColor)
-        ctx.setLineWidth(1.4)
-        ctx.setLineCap(.round)
-        ctx.addPath(handle)
-        ctx.strokePath()
-    }
-
-    private func drawSmoke(in ctx: CGContext, width w: CGFloat, cupTop: CGFloat, phase: CGFloat, intensity: CGFloat) {
-        ctx.saveGState()
-        // Reach is a touch shorter than before so the puff never grazes the top edge.
-        let reach = cupTop * 0.58
-        for i in 0..<3 {
-            let offset = CGFloat(i) * 0.95
-            let path = CGMutablePath()
-            let baseX = w * (0.28 + CGFloat(i) * 0.13)
-            path.move(to: CGPoint(x: baseX, y: cupTop - 0.5))
-            for step in 1...7 {
-                let t = CGFloat(step) / 7.0
-                let y = cupTop - 0.5 - t * reach
-                let x = baseX + sin(phase + offset + t * 3.4) * (1.5 + t * 1.35)
-                path.addLine(to: CGPoint(x: x, y: y))
+        if fillLevel > 0.02 {
+            let surface = cavityBottom - (cavityBottom - cavityTop) * fillLevel
+            ctx.saveGState()
+            ctx.addPath(cavity)
+            ctx.clip()
+            let liquid = CGRect(x: left, y: surface, width: right - left, height: cavityBottom - surface + 1)
+            switch style {
+            case .monochrome:
+                ctx.setFillColor(ink)
+                ctx.fill(liquid)
+            case .color:
+                ctx.clip(to: liquid)
+                let colors = [
+                    NSColor(calibratedRed: 0.62, green: 0.39, blue: 0.20, alpha: 1).cgColor,
+                    NSColor(calibratedRed: 0.36, green: 0.20, blue: 0.10, alpha: 1).cgColor
+                ]
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1]) {
+                    ctx.drawLinearGradient(
+                        gradient,
+                        start: CGPoint(x: 0, y: surface),
+                        end: CGPoint(x: 0, y: cavityBottom),
+                        options: [.drawsAfterEndLocation]
+                    )
+                }
+                // A line of crema on top.
+                ctx.setFillColor(NSColor(calibratedRed: 0.88, green: 0.69, blue: 0.45, alpha: 1).cgColor)
+                ctx.fill(CGRect(x: left, y: surface, width: right - left, height: 1.1))
             }
-            ctx.setStrokeColor(NSColor.labelColor.withAlphaComponent(0.28 * intensity * (1 - CGFloat(i) * 0.14)).cgColor)
-            ctx.setLineWidth(1.25 - CGFloat(i) * 0.18)
-            ctx.setLineCap(.round)
-            ctx.addPath(path)
-            ctx.strokePath()
+            ctx.restoreGState()
         }
-        ctx.restoreGState()
-    }
 
-    private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
-        a + (b - a) * t
+        // One stroke for the cup, its handle and the saucer: where the lines meet they
+        // are painted once, so a translucent ink never doubles up.
+        let handle = CGMutablePath()
+        handle.move(to: CGPoint(x: right - 0.1, y: top + 2.3))
+        handle.addCurve(
+            to: CGPoint(x: right - 0.6, y: top + 7.6),
+            control1: CGPoint(x: right + 4.6, y: top + 1.7),
+            control2: CGPoint(x: right + 4.4, y: top + 7.8)
+        )
+        ctx.setStrokeColor(ink)
+        ctx.setLineJoin(.round)
+        ctx.setLineCap(.round)
+        ctx.setLineWidth(1.35)
+        ctx.addPath(body)
+        ctx.addPath(handle)
+        ctx.move(to: CGPoint(x: 2.3, y: 18.1))
+        ctx.addLine(to: CGPoint(x: 15.5, y: 18.1))
+        ctx.strokePath()
     }
 }

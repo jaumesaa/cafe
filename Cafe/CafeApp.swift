@@ -29,6 +29,13 @@ struct CafeApp: App {
                     }
                 }
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    AppState.shared?.showMainWindow()
+                    NotificationCenter.default.post(name: .cafeShowSettings, object: nil)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
         }
     }
 }
@@ -38,6 +45,8 @@ final class CafeAppDelegate: NSObject, NSApplicationDelegate {
         // Spotlight-launchable: never LSUIElement. Start as a normal app;
         // switch to `.accessory` at runtime after Keep Awake dismisses the window.
         NSApp.setActivationPolicy(.regular)
+        // Opened by the user: come to the front, so the first click lands on a control.
+        NSApp.activate()
         #if DEBUG || CAFE_TESTHOOKS
         DebugHooks.run()
         #endif

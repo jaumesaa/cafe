@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - Readouts
@@ -197,6 +198,10 @@ struct DurationPanel: View {
 /// A slider in the manner of the system's glass ones: a white thumb that turns into a
 /// larger drop of clear glass while it is held. Click anywhere on the track to jump;
 /// the trackpad ticks on every step; − and + step precisely.
+///
+/// The mouse is followed by an AppKit view laid over the track (`TrackInput`), not by a
+/// SwiftUI gesture: it takes the very first click even when Cafe is not the front app,
+/// and a press on it can never be taken for dragging the window.
 struct GlassTimeSlider: View {
     let title: String
     @Binding var value: Int
@@ -287,34 +292,32 @@ struct GlassTimeSlider: View {
                 Capsule()
                     .fill(.white.opacity(isDragging ? 0.16 : 0.97))
                     .overlay(Capsule().strokeBorder(.white.opacity(isDragging ? 0.55 : 0), lineWidth: 0.8))
-                    .glassEffect(isDragging ? .clear.interactive() : .identity, in: Capsule())
+                    .glassEffect(isDragging ? .clear : .identity, in: Capsule())
                     .shadow(color: .black.opacity(isDragging ? 0.30 : 0.38), radius: isDragging ? 9 : 3.5, y: isDragging ? 3 : 1.5)
                     .frame(width: thumb.width, height: thumb.height)
                     .offset(x: centerX - thumb.width / 2)
             }
             .frame(height: geo.size.height)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
+            .overlay {
+                TrackInput(
+                    onPress: { x in
                         if !isDragging { isDragging = true }
-                        let p = min(max(0, (drag.location.x - restWidth / 2) / usable), 1)
+                        let p = min(max(0, (x - restWidth / 2) / usable), 1)
                         let stepped = range.lowerBound + Int((Double(p) * Double(span)).rounded())
                         if stepped != value {
                             value = stepped
                             Haptics.tick()
                         }
-                    }
-                    .onEnded { _ in
-                        isDragging = false
-                    }
-            )
+                    },
+                    onRelease: { isDragging = false },
+                    onHover: { hovering = $0 }
+                )
+            }
             .animation(.interactiveSpring(response: 0.24, dampingFraction: 0.80), value: value)
             .animation(CafeMotion.morph, value: isDragging)
             .animation(CafeMotion.hover, value: hovering)
         }
         .frame(height: 26)
-        .onHover { hovering = $0 }
         .accessibilityElement()
         .accessibilityLabel(title)
         .accessibilityValue("\(value)")
@@ -333,5 +336,78 @@ struct GlassTimeSlider: View {
             }
         }
         #endif
+    }
+}
+
+/// The slider's hands. Reports where on the track the pointer is pressed (on the press
+/// and on every move while held), when it lets go, and when the pointer is over it.
+private struct TrackInput: NSViewRepresentable {
+    var onPress: (CGFloat) -> Void
+    var onRelease: () -> Void
+    var onHover: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackInputView {
+        let view = TrackInputView()
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ view: TrackInputView, context: Context) {
+        configure(view)
+    }
+
+    private func configure(_ view: TrackInputView) {
+        view.onPress = onPress
+        view.onRelease = onRelease
+        view.onHover = onHover
+    }
+}
+
+private final class TrackInputView: NSView {
+    var onPress: ((CGFloat) -> Void)?
+    var onRelease: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
+
+    private var hoverArea: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+
+    /// A press here adjusts the slider; it never drags the window.
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    /// The first click on a window that is not in front already moves the slider.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// VoiceOver uses the SwiftUI element around the track, not this view.
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?(convert(event.locationInWindow, from: nil).x)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        onPress?(convert(event.locationInWindow, from: nil).x)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        onRelease?()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea {
+            removeTrackingArea(hoverArea)
+        }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHover?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHover?(false)
     }
 }

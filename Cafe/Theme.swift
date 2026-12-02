@@ -57,4 +57,5 @@ enum CafeInfo {
 extension Notification.Name {
     static let cafeOpenMainWindow = Notification.Name("cafeOpenMainWindow")
     static let cafeShowAbout = Notification.Name("cafeShowAbout")
+    static let cafeShowSettings = Notification.Name("cafeShowSettings")
 }
