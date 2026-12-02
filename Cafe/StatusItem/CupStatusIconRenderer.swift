@@ -15,7 +15,7 @@ enum MenuBarIconStyle: String, CaseIterable, Sendable {
     }
 }
 
-/// The coffee cup of the menu bar: a cup on its saucer, drawn by hand for 22 × 22 points,
+/// The coffee cup of the menu bar: a cup with its handle, drawn by hand for 22 × 22 points,
 /// whose coffee goes down as the session runs out. It is a still picture — nothing in it
 /// moves on its own, so it is drawn again only when the level changes.
 final class CupStatusIconRenderer {
@@ -45,8 +45,8 @@ final class CupStatusIconRenderer {
             : NSColor.labelColor.cgColor
 
         // The cup: straight rim, sides that close in a little, a round bottom.
-        let top: CGFloat = 4.6
-        let bottom: CGFloat = 15.4
+        let top: CGFloat = 4.9
+        let bottom: CGFloat = 17.1
         let left: CGFloat = 3.4
         let right: CGFloat = 14.4
         let body = CGMutablePath()
@@ -103,7 +103,7 @@ final class CupStatusIconRenderer {
             ctx.restoreGState()
         }
 
-        // One stroke for the cup, its handle and the saucer: where the lines meet they
+        // One stroke for the cup and its handle: where the lines meet they
         // are painted once, so a translucent ink never doubles up.
         let handle = CGMutablePath()
         handle.move(to: CGPoint(x: right - 0.1, y: top + 2.3))
@@ -118,8 +118,6 @@ final class CupStatusIconRenderer {
         ctx.setLineWidth(1.35)
         ctx.addPath(body)
         ctx.addPath(handle)
-        ctx.move(to: CGPoint(x: 2.3, y: 18.1))
-        ctx.addLine(to: CGPoint(x: 15.5, y: 18.1))
         ctx.strokePath()
     }
 }
